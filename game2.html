@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Save the Duckling!</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            touch-action: manipulation;
+            overflow: hidden;
+            background: #1e3a8a; /* Deep water blue */
+            cursor: crosshair;
+        }
+
+        .pond-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            aspect-ratio: 1;
+            background: radial-gradient(circle, #3b82f6 0%, #1e40af 70%, #172554 100%);
+            border-radius: 50%;
+            border: 8px solid #1e3a8a;
+            box-shadow: 0 0 50px rgba(0,0,0,0.5), inset 0 0 30px rgba(255,255,255,0.2);
+        }
+
+        .duckling-center {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.3));
+            animation: float 3s ease-in-out infinite;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translate(-50%, -55%); }
+            50% { transform: translate(-50%, -45%); }
+        }
+
+        .croc-hole {
+            position: absolute;
+            width: 80px;
+            height: 80px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .croc {
+            width: 70px;
+            height: 70px;
+            transform: scale(0);
+            transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            cursor: pointer;
+            pointer-events: none;
+        }
+
+        .croc.active {
+            transform: scale(1);
+            pointer-events: auto;
+        }
+
+        .croc.hit {
+            transform: scale(0) rotate(180deg);
+            opacity: 0;
+        }
+
+        .splash {
+            position: absolute;
+            pointer-events: none;
+            animation: splashEffect 0.4s ease-out forwards;
+            background: white;
+            border-radius: 50%;
+            z-index: 20;
+        }
+
+        @keyframes splashEffect {
+            0% { width: 0; height: 0; opacity: 1; }
+            100% { width: 100px; height: 100px; opacity: 0; margin-left: -50px; margin-top: -50px; }
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4 text-white">
+
+    <div class="mb-4 text-center">
+        <h1 class="text-3xl font-black text-yellow-400 drop-shadow-md uppercase italic">Save the Duckling!</h1>
+        <div class="flex gap-6 mt-2 bg-black/30 p-2 rounded-xl border border-white/10">
+            <div class="px-4">
+                <p class="text-xs text-blue-200">CROCS STOPPED</p>
+                <p id="score" class="text-2xl font-mono font-bold">0</p>
+            </div>
+            <div class="px-4 border-l border-white/20">
+                <p class="text-xs text-blue-200">TIME LEFT</p>
+                <p id="timer" class="text-2xl font-mono font-bold">20</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="pond-container" id="pond">
+        <!-- Duckling in the middle -->
+        <div class="duckling-center">
+            <svg width="80" height="80" viewBox="0 0 100 100">
+                <!-- Body -->
+                <circle cx="50" cy="65" r="25" fill="#facc15" />
+                <!-- Head -->
+                <circle cx="65" cy="40" r="18" fill="#facc15" />
+                <!-- Beak -->
+                <path d="M78,38 L92,42 L78,46 Z" fill="#f97316" />
+                <!-- Eye -->
+                <circle cx="72" cy="35" r="3" fill="black" />
+                <!-- Wing -->
+                <path d="M40,65 Q30,55 50,60" fill="none" stroke="#eab308" stroke-width="4" stroke-linecap="round" />
+            </svg>
+        </div>
+        <!-- Croc holes will be placed here by JS -->
+    </div>
+
+    <!-- Overlay -->
+    <div id="overlay" class="fixed inset-0 bg-black/90 flex items-center justify-center z-50 p-6 text-center">
+        <div class="max-w-md">
+            <h2 id="modal-title" class="text-4xl font-black text-yellow-400 mb-4">PROTECT THE POND</h2>
+            <p id="modal-desc" class="text-lg text-gray-300 mb-8 leading-relaxed">The crocodiles are closing in! Whack at least 10 to keep the duckling safe. Tap the crocodiles before they reach the center!</p>
+            <button id="start-btn" class="bg-yellow-400 hover:bg-yellow-300 text-blue-900 font-black py-4 px-12 rounded-full text-xl uppercase transition-transform active:scale-90">
+                Start Rescue
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const pond = document.getElementById('pond');
+        const scoreEl = document.getElementById('score');
+        const timerEl = document.getElementById('timer');
+        const overlay = document.getElementById('overlay');
+        const startBtn = document.getElementById('start-btn');
+        const modalTitle = document.getElementById('modal-title');
+        const modalDesc = document.getElementById('modal-desc');
+
+        let score = 0;
+        let timeLeft = 20;
+        let gameActive = false;
+        let gameLoop;
+        let audioCtx;
+
+        // Sound Function
+        function playWhackSound() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            oscillator.type = 'sine';
+            oscillator.frequency.setValueAtTime(150, audioCtx.currentTime);
+            oscillator.frequency.exponentialRampToValueAtTime(40, audioCtx.currentTime + 0.1);
+
+            gainNode.gain.setValueAtTime(0.5, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            oscillator.start();
+            oscillator.stop(audioCtx.currentTime + 0.1);
+        }
+
+        // Setup Holes/Crocs around the pond
+        const holes = [];
+        const numHoles = 8;
+        for (let i = 0; i < numHoles; i++) {
+            const angle = (i / numHoles) * Math.PI * 2;
+            const radius = 220; // Distance from center
+            const x = 300 + Math.cos(angle) * radius - 40;
+            const y = 300 + Math.sin(angle) * radius - 40;
+
+            const container = document.createElement('div');
+            container.className = 'croc-hole';
+            container.style.left = `${(x / 600) * 100}%`;
+            container.style.top = `${(y / 600) * 100}%`;
+
+            const croc = document.createElement('div');
+            croc.className = 'croc';
+            croc.innerHTML = `
+                <svg viewBox="0 0 100 100">
+                    <path d="M10,50 Q50,0 90,50 Q50,60 10,50" fill="#166534" />
+                    <circle cx="35" cy="35" r="5" fill="white" />
+                    <circle cx="35" cy="35" r="2" fill="black" />
+                    <circle cx="65" cy="35" r="5" fill="white" />
+                    <circle cx="65" cy="35" r="2" fill="black" />
+                    <path d="M30,50 L35,55 L40,50 L45,55 L50,50 L55,55 L60,50" stroke="white" fill="none" />
+                </svg>
+            `;
+
+            const handleWhack = (e) => {
+                if (gameActive && croc.classList.contains('active')) {
+                    score++;
+                    scoreEl.textContent = score;
+                    croc.classList.remove('active');
+                    croc.classList.add('hit');
+                    playWhackSound();
+                    
+                    const s = document.createElement('div');
+                    s.className = 'splash';
+                    s.style.left = `${e.clientX || e.touches[0].clientX}px`;
+                    s.style.top = `${e.clientY || e.touches[0].clientY}px`;
+                    s.style.position = 'fixed';
+                    document.body.appendChild(s);
+                    setTimeout(() => s.remove(), 400);
+                }
+            };
+
+            croc.addEventListener('mousedown', handleWhack);
+            croc.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                handleWhack(e);
+            });
+
+            container.appendChild(croc);
+            pond.appendChild(container);
+            holes.push(croc);
+        }
+
+        function showCroc() {
+            if (!gameActive) return;
+            const randomCroc = holes[Math.floor(Math.random() * holes.length)];
+            if (!randomCroc.classList.contains('active')) {
+                randomCroc.classList.remove('hit');
+                randomCroc.classList.add('active');
+                setTimeout(() => {
+                    randomCroc.classList.remove('active');
+                }, 800 + Math.random() * 1000);
+            }
+            setTimeout(showCroc, 500 + Math.random() * 1000);
+        }
+
+        function startGame() {
+            score = 0;
+            timeLeft = 20;
+            gameActive = true;
+            scoreEl.textContent = '0';
+            timerEl.textContent = '20';
+            overlay.classList.add('hidden');
+            
+            showCroc();
+            gameLoop = setInterval(() => {
+                timeLeft--;
+                timerEl.textContent = timeLeft;
+                if (timeLeft <= 0) endGame();
+            }, 1000);
+        }
+
+        function endGame() {
+            gameActive = false;
+            clearInterval(gameLoop);
+            overlay.classList.remove('hidden');
+            
+            if (score < 10) {
+                modalTitle.textContent = "YOU HAVE FAILED";
+                modalTitle.className = "text-4xl font-black text-red-600 mb-4";
+                modalDesc.textContent = `The crocodiles have reached the center. The baby duckling was eaten because you only stopped ${score} crocodiles.`;
+                startBtn.textContent = "Try Again to Save Him";
+            } else {
+                modalTitle.textContent = "MISSION SUCCESS";
+                modalTitle.className = "text-4xl font-black text-green-500 mb-4";
+                modalDesc.textContent = `Hero! You stopped ${score} crocodiles. The baby duckling is safe and sound.`;
+                startBtn.textContent = "Play Again";
+            }
+        }
+
+        startBtn.addEventListener('click', startGame);
+    </script>
+</body>
+</html>
